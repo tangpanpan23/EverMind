@@ -39,7 +39,22 @@ func main() {
 	authSvc := service.NewAuthService(userRepo, jwtMgr)
 	deceasedSvc := service.NewDeceasedService(deceasedRepo, proofRepo, perm)
 	personSvc := service.NewPersonService(personRepo, deceasedRepo, proofRepo, memoryRepo, perm)
-	chatSvc := service.NewChatService(convRepo, personRepo, memoryRepo, quotaRepo, orderRepo, perm, &llm.MockProvider{})
+	// 初始化 LLM Provider
+	var llmProvider llm.LLMProvider
+	var err error
+	
+	// 尝试从环境变量加载多 Provider 配置
+	multiProvider, err := llm.LoadFromEnv()
+	if err == nil && len(multiProvider.providers) > 0 {
+		llmProvider = multiProvider
+		log.Printf("✅ LLM Multi-Provider loaded (default: %s)", multiProvider.defaultID)
+	} else {
+		// 降级到 Mock Provider
+		llmProvider = &llm.MockProvider{}
+		log.Printf("⚠️  Using Mock LLM Provider (no API key configured)")
+	}
+	
+	chatSvc := service.NewChatService(convRepo, personRepo, memoryRepo, quotaRepo, orderRepo, perm, llmProvider)
 
 	authH := handler.NewAuthHandler(authSvc)
 	deceasedH := handler.NewDeceasedHandler(deceasedSvc)
@@ -96,8 +111,13 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
-	log.Printf("listening on %s", addr)
+	log.Printf("🚀 EverMind server starting on %s", addr)
+	log.Printf("📦 Database: %s", dbPath)
+	log.Printf("🔑 JWT Secret: %s", jwtSecret)
+	
 	if err := http.ListenAndServe(addr, r); err != nil {
 		log.Fatal(err)
 	}
+}
+}
 }
